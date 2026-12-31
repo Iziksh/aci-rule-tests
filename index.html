@@ -1,4 +1,182 @@
-<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>The CI agent's number</title>
-<body style="margin:0;min-height:100vh;display:grid;place-content:center;text-align:center;font-family:system-ui;background:#0f172a;color:#e2e8f0">
-<p>The CI agent's number</p><h1 style="font-size:20vmin;margin:0;color:#60a5fa">6794</h1><p>It changes only after a person says yes.</p></body></html>
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>City without power</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#04060a;color:#eef1f4;color-scheme:dark;font:17px/1.45 system-ui,sans-serif;overflow:hidden}
+main{position:relative;height:100%;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+header{position:relative;padding:clamp(20px,5vh,52px) 20px 0;text-align:center;text-shadow:0 1px 14px #04060a}
+h1{margin:0;font-size:clamp(32px,5.4vw,60px);line-height:1.05;font-weight:600;text-wrap:balance}
+header p{margin:10px 0 0;font-size:clamp(16px,1.8vw,21px);color:#cbd3da}
+button{font:600 16px system-ui,sans-serif;min-height:46px;padding:0 22px;border-radius:8px;border:2px solid #16191c;background:none;color:#16191c;cursor:pointer}
+button:focus-visible{outline:3px solid #d8462f;outline-offset:2px}
+#reset{position:absolute;right:16px;bottom:14px;min-height:44px;padding:0 16px;font-weight:500;color:#cbd3da;border:1px solid #56606b;background:#0a0d14}
+</style></head><body>
+<main>
+<canvas id="c" role="img" aria-label="A city skyline at night"></canvas>
+<header aria-live="polite"><h1 id="t"></h1><p id="s"></p></header>
+<button id="reset" title="Back to dark (R)">Reset</button>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i),c=$('c'),g=c.getContext('2d'),off=document.createElement('canvas'),o=off.getContext('2d');
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+// ---- the site ----
+// The push writes one value to city.json: {"run": "2026-12-31T13:16:46Z"}. The page lights up when it gets later.
+// The first value a page sees is only its starting point, so a page that was just opened is dark.
+// `pushed` is the moment of the push itself. The agent writes `run` before a person answers, so the two differ.
+const HOLD=60000,FADE=10000;
+let lit=false,t0=0,out=0,span=1,timer=0,seen=null;
+function receive(run,pushed){
+ if(seen===null){seen=run;return}
+ if(run<=seen)return;   // the same number, or an old copy from a cache
+ seen=run;clearTimeout(timer);out=0;stamp(pushed);set(true);
+ timer=setTimeout(()=>dim(FADE),HOLD);
+}
+function dim(ms){
+ if(!lit)return;
+ clearTimeout(timer);out=performance.now();span=ms;
+ timer=setTimeout(()=>{out=0;set(false)},still?0:ms);
+}
+const SITE={
+ off:['The city is down','An AI agent has the fix. It needs a person to say yes.'],
+ on:['The lights are back','Fixed by an AI agent. Approved by a person.']};
+let words=['APPROVED','',''],when='';
+function stamp(d){
+ if(!d||isNaN(d)){words=['APPROVED','APPROVED','APPROVED'];when='';return}   // the moment is not known: no moment is shown   // Israel time; date and time are eight characters each, one for each tower
+ const f=o=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jerusalem',...o}).format(d);
+ const time=f({hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+ words=['APPROVED',f({day:'2-digit',month:'2-digit',year:'2-digit'}).replaceAll('/','.'),time];
+ when=f({day:'numeric',month:'long',year:'numeric'})+', '+time;
+}
+function show(on){
+ lit=on;t0=performance.now();
+ [$('t').textContent,$('s').textContent]=SITE[on?'on':'off'];
+ if(on)$('s').textContent+=when?' '+when:'';
+ c.setAttribute('aria-label',on?'A city skyline at night, lit up. The windows spell APPROVED, then the date and time of the push':'A city skyline at night with no power');
+}
+
+// ---- drawing ----
+const F={A:'01110100011000111111100011000110001',P:'11110100011000111110100001000010000',R:'11110100011000111110101001001010001',O:'01110100011000110001100011000101110',V:'10001100011000110001100010101000100',E:'11111100001000011110100001000011111',D:'11110100011000110001100011000111110',
+0:'01110100011001110101110011000101110',1:'00100011000010000100001000010001110',2:'01110100010000100010001000100011111',3:'11111000100010000010000011000101110',4:'00010001100101010010111110001000010',5:'11111100001111000001000011000101110',6:'00110010001000011110100011000101110',7:'11111000010001000100010000100001000',8:'01110100011000101110100011000101110',9:'01110100011000101111000010001001100',
+'.':'00000000000000000000000000110001100',':':'00000011000110000000011000110000000'};
+// which word a window shows at its own moment: APPROVED 9 s, the date 5 s, the time 8 s, and round again
+const turn=v=>still?0:(v=Math.max(0,v)%22000)<9000?0:v<14000?1:2;
+let W=0,H=0,Y=0,towers=[],far=[],stars=[],dpr=1;
+let seed=7;const R=()=>(seed=(seed*16807)%2147483647)/2147483647;
+function build(){
+ const b=c.getBoundingClientRect();dpr=Math.min(devicePixelRatio||1,2);W=b.width;H=b.height;Y=H*.8;
+ for(const k of[c,off]){k.width=W*dpr;k.height=H*dpr}
+ seed=7;
+ const span=Math.min(W*.96,1500),slot=span/8,cell=Math.min(slot*.9/7,Y*.6/14),tw=cell*7,x0=(W-slot*8)/2;
+ stars=Array.from({length:Math.round(W*H/2600)},()=>({x:R()*W,y:R()**1.4*Y,r:R()<.08?1.5:.8,a:.25+R()*.7}));
+ far=[];for(let x=-10;x<W;){const w=16+R()*34,h=Y*(.16+R()*.3);far.push({x,w,h,win:Array.from({length:Math.floor(w*h/110)},()=>({x:3+R()*(w-6),y:4+R()*(h-8),d:R()*1500,z:.1+R()*.8}))});x+=w+R()*5}
+ towers=[0,1,2,3,4,5,6,7].map(i=>{
+  const rows=Math.max(12,Math.floor(Y*.55/cell)-[2,0,3,1,2,0,3,1][i]),x=x0+slot*i+(slot-tw)/2,win=[];
+  for(let r=0;r<rows;r++)for(let k=0;k<7;k++){
+   const n=r>1&&r<9&&k>0&&k<6?(r-2)*5+k-1:-1,first=i===4&&r===10&&k===3;
+   // one window first, then a wave outwards; the letters come last
+   const dist=Math.abs(x+k*cell-W/2)/(W/2);
+   win.push({r,k,n,z:.1+R()*.6,zl:.5+R()*.42,hue:R(),on:first||(n<0?R()<.5:R()<.1),d:first?0:1000+dist*1700+R()*600,dl:2600+dist*1500+R()*500,flip:(x+k*cell)/W*1100+R()*350});
+  }
+  return{x,w:tw,rows,cell,win,h:(rows+1)*cell,top:i%3};
+ });
+}
+let f=0;   // how far the fade is, 0 to 1
+const left=z=>ease((z-f)/.07);
+const ease=v=>v<0?0:v>1?1:v*v*(3-2*v);
+const TINT=['255,214,150','255,190,120','190,222,255'];
+function city(e){
+ o.setTransform(dpr,0,0,dpr,0,0);o.clearRect(0,0,W,H);
+ const p=lit?ease((e-1000)/2600)*(1-f):0;
+ for(const b of far){
+  o.fillStyle=p?`rgb(${14+22*p},${19+10*p},${28+24*p})`:'#0e131c';o.fillRect(b.x,Y-b.h,b.w,b.h);
+  if(lit)for(const w of b.win){const a=ease((e-1400-w.d)/250)*left(w.z);if(a){o.fillStyle=`rgba(255,205,150,${.42*a})`;o.fillRect(b.x+w.x,Y-b.h+w.y,2,2.6)}}
+ }
+ for(const[i,t]of towers.entries()){
+  const y=Y-t.h,m=t.cell;
+  o.fillStyle='#080b11';
+  if(t.top===0){o.fillRect(t.x+m*2,y-m,m*3,m+1);o.fillRect(t.x+t.w/2-1,y-m*3.4,2,m*2.5)}
+  if(t.top===1){o.beginPath();o.moveTo(t.x,y+1);o.lineTo(t.x+t.w,y-m*1.5);o.lineTo(t.x+t.w,y+1);o.fill()}
+  if(t.top===2){o.fillRect(t.x+m,y-m*.6,m*5,m)}
+  const q=o.createLinearGradient(t.x,0,t.x+t.w,0);q.addColorStop(0,'#121823');q.addColorStop(1,'#080b11');o.fillStyle=q;o.fillRect(t.x,y,t.w,t.h);
+  o.fillStyle='rgba(160,185,215,.13)';o.fillRect(t.x,y,1,t.h);
+  for(const w of t.win){
+   const X=t.x+w.k*m+m*.17,V=y+w.r*m+m*.5,L=lit&&w.n>=0&&F[words[turn(e-w.flip)][i]]?.[w.n]==='1',
+    a=L?ease((e-w.dl)/180)*left(w.zl):lit&&w.on?ease((e-w.d)/180)*left(w.z):0;
+   o.fillStyle='rgba(120,145,175,.07)';o.fillRect(X,V,m*.66,m*.7);
+   if(!a)continue;
+   if(L){o.fillStyle=`rgba(255,196,120,${.2*a})`;o.fillRect(X-m*.25,V-m*.25,m*1.16,m*1.2);o.fillStyle=`rgba(255,241,212,${a})`}
+   else o.fillStyle=`rgba(${TINT[w.hue*3|0]},${(w.d?.3:.85)*a})`;
+   o.fillRect(X,V,m*.66,m*.7);
+  }
+  if(lit&&t.top===0&&e>3000){o.fillStyle=`rgba(255,70,50,${(.5+.5*Math.sin(e/420))*(1-f)})`;o.beginPath();o.arc(t.x+t.w/2,y-m*3.4,2.4,0,7);o.fill()}
+ }
+ o.fillStyle='#05070b';o.fillRect(0,Y-5,W,5);
+ if(lit)for(let x=14;x<W;x+=34){const a=ease((e-1900-Math.abs(x-W/2)*1.6)/200)*left(.3+.6*Math.abs(x-W/2)/W);if(a){o.fillStyle=`rgba(255,200,130,${.22*a})`;o.beginPath();o.arc(x,Y-9,7,0,7);o.fill();o.fillStyle=`rgba(255,236,200,${a})`;o.beginPath();o.arc(x,Y-9,1.8,0,7);o.fill()}}
+}
+const BURST=[[.2,.3,5200,'255,120,90'],[.8,.26,5800,'255,214,130'],[.5,.34,6500,'150,215,255'],[.1,.42,7300,'255,170,215'],[.9,.4,7900,'255,120,90'],[.33,.24,8700,'255,230,170'],[.67,.24,9100,'150,215,255']];
+function fire(e){
+ for(const[x,y,s,rgb]of BURST){
+  const u=(e-s)/1900;if(u<-.3||u>1)continue;
+  if(u<0){g.fillStyle=`rgba(${rgb},.9)`;g.fillRect(W*x-1,Y+(H*y-Y)*(1+u/.3),2,9);continue}
+  const rad=Math.min(W*.17,H*.24)*(1-(1-u)**3);g.lineWidth=1.8;g.strokeStyle=`rgba(${rgb},${(1-u)**1.3})`;g.beginPath();
+  for(let ring=1;ring<4;ring++)for(let i=0;i<12*ring;i++){const a=i*Math.PI/6/ring,z=rad*ring/3,q=z*.84,dy=u*u*26;g.moveTo(W*x+Math.cos(a)*q,H*y+Math.sin(a)*q+dy*.9);g.lineTo(W*x+Math.cos(a)*z,H*y+Math.sin(a)*z+dy)}
+  g.stroke();
+ }
+}
+function draw(now){
+ f=out&&!still?Math.min(1,Math.max(0,(now-out)/span)):0;
+ const e=still?1e6:now-t0,p=lit?ease((e-1000)/3200)*(1-f):0,mix=(a,b)=>Math.round(a+(b-a)*p);
+ g.setTransform(dpr,0,0,dpr,0,0);
+ const sky=g.createLinearGradient(0,0,0,Y);
+ sky.addColorStop(0,`rgb(${mix(3,12)},${mix(5,12)},${mix(10,30)})`);
+ sky.addColorStop(.55,`rgb(${mix(7,52)},${mix(11,24)},${mix(19,58)})`);
+ sky.addColorStop(1,`rgb(${mix(17,196)},${mix(25,84)},${mix(37,78)})`);
+ g.fillStyle=sky;g.fillRect(0,0,W,Y+1);
+ for(const s of stars){g.fillStyle=`rgba(215,228,245,${s.a*(1-.82*p)})`;g.fillRect(s.x,s.y,s.r,s.r)}
+ if(lit&&!out)fire(e);
+ city(e);g.drawImage(off,0,0,W,H);
+ // water: the city upside down, in strips that sway
+ g.fillStyle=`rgb(${mix(4,26)},${mix(7,14)},${mix(12,30)})`;g.fillRect(0,Y,W,H-Y);
+ g.globalAlpha=.5;
+ for(let y=0;y<H-Y;y+=3){const sy=Y-6-y*2.3;if(sy<0)break;const dx=still?0:Math.sin(now/650+y*.42)*(1+y*.05);g.drawImage(off,0,sy*dpr,W*dpr,3*dpr,dx,Y+y,W,2.4)}
+ g.globalAlpha=1;
+ if(!still)requestAnimationFrame(draw);
+}
+const again=()=>{build();if(still)draw(0)};
+const ro=new ResizeObserver(again);ro.observe(c);
+const set=on=>{show(on);if(still&&W)draw(0)};
+
+$('reset').onclick=()=>dim(1200);
+addEventListener('keydown',ev=>{if(ev.key.toLowerCase()==='r'&&!ev.ctrlKey&&!ev.metaKey)dim(1200)});
+
+// ---- where the value comes from ----
+// In the portal's window the portal reads it from GitHub and sends it here. On the site itself the page reads city.json,
+// which GitHub Pages publishes some time after the push, and asks GitHub when that push was made.
+addEventListener('message',ev=>{
+ const d=ev.source===parent&&parent!==window&&ev.data?.websiteDemo;
+ if(d&&typeof d.run==='string')receive(d.run,d.pushed?new Date(d.pushed):null);
+});
+async function look(){
+ try{
+  const a=await fetch('city.json?t='+Date.now(),{cache:'no-store'});
+  const run=a.ok?String((await a.json()).run):'';
+  if(a.ok||a.status===404){
+   let at=null;
+   if(seen!==null&&run>seen)try{
+    const c=await fetch('https://api.github.com/repos/Iziksh/aci-rule-tests/commits?sha=agent-trial&path=city.json&per_page=1');
+    at=new Date((await c.json())[0].commit.committer.date);
+   }catch{}
+   receive(run,at);
+  }
+ }catch{}
+ setTimeout(look,3000);
+}
+build();set(false);if(parent===window)look();if(!still)requestAnimationFrame(draw);
+}
+</script></body></html>
